@@ -12,6 +12,9 @@ public class WFCInOut
     private Dictionary<int, int> weights;
     private HashSet<(int, int, (int, int))> inputRules;
     private HashSet<int> lowestAllowedOptions;
+    private Stack<int> unallowedOptions;
+
+    private Dictionary<int, int> globalWeights;
 
     private Stack<(List<List<int>>, List<int>, int)> collapseHistory;
     public List<List<int>> Excecute(int rows, int cols, HashSet<int> possibilites, List<Vector2Int> orderAdded)
@@ -43,13 +46,14 @@ public class WFCInOut
 
             int randomChoiceIndex = rand.Next(possibleTiles.Count);
 
-            generated[randomRow][randomCol] = possibleTiles[randomChoiceIndex];
+            generated[randomRow][randomCol] = 0;
 
             current = new Vector2Int(randomCol, randomRow);
             orderAdded.Add(current);
         }
 
         collapseHistory = new();
+        unallowedOptions = new();
 
         int safetyTimeout = 0;
         while(generated.Any(anyList => anyList.Contains(-1)))
@@ -57,14 +61,20 @@ public class WFCInOut
             current = GetLowestEntropy(generated);
             orderAdded.Add(current);
 
+            if(lowestAllowedOptions.Count == 0)
+            {
+                eraseGrid(current, generated);
+                continue;
+            }
+
             int collapsedTile = CollapseTile(rand, generated);
 
-            generated[current.y][current.x] = collapsedTile;
-
+            if(current != new Vector2Int(-1, -1)) generated[current.y][current.x] = collapsedTile;
+            
             safetyTimeout++;
-            if(safetyTimeout > 99999)
+            if(safetyTimeout > 9999)
             {
-                Debug.LogError("Loop exceded 99999 excecutions.");
+                Debug.LogError("Loop exceded 9999 excecutions.");
                 break;
             }
         }
@@ -74,39 +84,6 @@ public class WFCInOut
 
     private int CollapseTile(System.Random rand, List<List<int>> currentGenerated)
     {
-        /*
-        var chances = new List<(int tile, int chance)>();
-        double sumWeight = 0;
-
-        string allowedOptionsString = "";
-        foreach(int c in lowestAllowedOptions)
-        {
-            allowedOptionsString += c + " ";
-            sumWeight += weights[c];
-        }
-        Debug.Log(allowedOptionsString);
-
-        foreach(int c in lowestAllowedOptions)
-        {
-            int calculated = (int)((weights[c]/sumWeight)*100);
-            //Debug.Log("Character: " + c + " Chance: " + calculated + " Weight: " + weights[c] + " Sum Weights: " + sumWeight);
-            chances.Add((c, calculated));
-        }
-
-        int roll = rand.Next(1, 101);
-        int selectedTile = -1;
-
-        foreach(var option in chances)
-        {
-            roll -= option.chance;
-            if(roll <= 0)
-            {
-                selectedTile = option.tile;
-                break;
-            }
-        }
-        */
-
         string allowedOptionsString = "";
         foreach(int c in lowestAllowedOptions)
         {
@@ -115,7 +92,7 @@ public class WFCInOut
         //Debug.Log(allowedOptionsString);
         if(lowestAllowedOptions.Count == 0)
         {
-            for(int i = 0; i < 4; i++)
+            for(int i = 0; i < 8; i++)
             {
                 rewindMap(collapseHistory, currentGenerated);
             }
@@ -125,6 +102,9 @@ public class WFCInOut
 
         var lowestList = lowestAllowedOptions.ToList();
 
+        if(unallowedOptions.Count() != 0) lowestList.Remove(unallowedOptions.Pop());
+        
+        SimpleWeightRandomize(lowestList, rand);
         int selectedTile = lowestList[rand.Next(lowestList.Count)];
         //Debug.Log(selectedTile);
 
@@ -133,15 +113,44 @@ public class WFCInOut
         return selectedTile;
     }
 
+    private void SimpleWeightRandomize(List<int> lowestList, System.Random rand)
+    {
+        foreach(int key in globalWeights.Keys)
+        {
+            if(lowestList.Contains(key))
+            {
+                for(int i = 0; i < globalWeights[key]; i++)
+                {
+                    lowestList.Add(key);
+                } 
+            }
+        }
+    }
+
     private void rewindMap(Stack<(List<List<int>>, List<int>, int)> collapseHistory, List<List<int>> currentGenerated)
     {
+        unallowedOptions.Push(collapseHistory.Peek().Item3);
         currentGenerated = collapseHistory.Pop().Item1;
+    }
+
+    private void eraseGrid(Vector2Int spot, List<List<int>> currentGenerated)
+    {
+        // 4x4 area gets erased, hardcoded for now cuz why not, cant tell if 3x3 or 4x4 makes any difference
+        for(int i = -2; i <= 2; i++)
+        {
+            for(int j = -2; j <= 2; j++)
+            {
+                if(spot.x+j < 0 || spot.y+i < 0 || (j == 0 && i == 0) || spot.x+j >= currentGenerated[spot.y].Count ||  spot.y+i >= currentGenerated.Count) continue;
+
+                currentGenerated[spot.y][spot.x] = -1;
+            }
+        }
     }
 
     private Vector2Int GetLowestEntropy(List<List<int>> generated)
     {
         double currentLowest = possibleTiles.Count;
-        Vector2Int current = Vector2Int.zero;
+        Vector2Int current = new Vector2Int(-1, -1);
 
         for(int y = 0; y < generated.Count; y++)
         {
@@ -216,10 +225,10 @@ public class WFCInOut
         return entropy;
     }
 
-    public void ReadInput(List<List<int>> gridTiles)
+    public void ReadInput(List<List<int>> gridTiles, Dictionary<int, int> inputWeights)
     {
         inputRules = new HashSet<(int, int, (int, int))>();
-        weights = new Dictionary<int, int>();
+        globalWeights = inputWeights;
 
         for(int y = 0; y < gridTiles.Count; y++)
         {
@@ -230,12 +239,6 @@ public class WFCInOut
                 (int, int, (int, int)) rule = new();
 
                 rule.Item1 = gridTiles[y][x];
-
-                if(weights.ContainsKey(gridTiles[y][x]))
-                {
-                    weights[gridTiles[y][x]]++;
-                }
-                else weights.Add(gridTiles[y][x], 1);
 
                 for(int i = -1; i <= 1; i++)
                 {

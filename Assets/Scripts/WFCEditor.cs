@@ -19,6 +19,11 @@ public class WFCEditor : EditorWindow
 
     private WFCInOut inOut;
 
+    private Vector2Int weightTile1;
+    private Vector2Int weightTile2;
+
+    
+
     [MenuItem("WFC/OpenWFC")]
     public static void ShowWindow()
     {
@@ -36,6 +41,9 @@ public class WFCEditor : EditorWindow
 
         startWFC = EditorGUILayout.Vector2IntField("WFC Position", startWFC);
         WFCLength = EditorGUILayout.Vector2IntField("WFC Length", WFCLength);
+
+        weightTile1 = EditorGUILayout.Vector2IntField("Weight Tile 1", weightTile1);
+        weightTile2 = EditorGUILayout.Vector2IntField("Weight Tile 2", weightTile2);
 
         EditorGUILayout.Space();
         inOut = new WFCInOut();
@@ -94,7 +102,12 @@ public class WFCEditor : EditorWindow
         }
         Debug.Log(line);
 
-        inOut.ReadInput(readGrid);
+        Dictionary<int, int> inputWeights = new Dictionary<int, int>();
+
+        inputWeights.Add(weightTile1.x, weightTile1.y);
+        inputWeights.Add(weightTile2.x, weightTile2.y);
+
+        inOut.ReadInput(readGrid, inputWeights);
 
         Undo.RecordObject(currentTileMap, "TileMap update using WFC Algorithm");
 
@@ -138,7 +151,7 @@ public class WFCEditor : EditorWindow
         positionOrder = positionOrder.Distinct().ToList();
         foreach(Vector2Int pos in positionOrder)
         {
-            if(generated[pos.y][pos.x] == -1) continue;
+            if(pos == new Vector2Int(-1, -1) || generated[pos.y][pos.x] == -1) continue;
 
             currentTileMap.SetTile(new Vector3Int(startWFC.x + pos.x, startWFC.y + pos.y), tilesList[generated[pos.y][pos.x]]);
             //Debug.Log(pos.x + " " + pos.y);
